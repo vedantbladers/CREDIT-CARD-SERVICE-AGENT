@@ -1,5 +1,5 @@
 import React from 'react';
-import { Shield, Activity, RefreshCw, KeyRound, Sun, Moon, Database, Zap, Landmark } from 'lucide-react';
+import { Shield, ShieldAlert, Activity, RefreshCw, KeyRound, Sun, Moon, Database, Zap, Landmark } from 'lucide-react';
 
 export default function Header({
   accountId,
@@ -11,6 +11,8 @@ export default function Header({
   theme,
   onToggleTheme,
   onBackToPortal,
+  onOpenSupervisor,
+  pendingEscalationsCount = 0,
 }) {
   return (
     <header className="bento-header">
@@ -89,6 +91,46 @@ export default function Header({
             </button>
           )}
         </div>
+
+        {/* Supervisor Escalations Queue Button */}
+        {onOpenSupervisor && (
+          <button
+            className="btn-supervisor-queue"
+            onClick={onOpenSupervisor}
+            title="Open Human-in-the-Loop Supervisory Review Queue"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '6px 12px',
+              borderRadius: '8px',
+              background: 'rgba(245, 158, 11, 0.12)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              color: '#fbbf24',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <ShieldAlert size={14} />
+            <span>Supervisor Queue</span>
+            {pendingEscalationsCount > 0 && (
+              <span
+                style={{
+                  background: '#f59e0b',
+                  color: '#000',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  borderRadius: '9999px',
+                  padding: '1px 6px',
+                  marginLeft: '2px',
+                }}
+              >
+                {pendingEscalationsCount}
+              </span>
+            )}
+          </button>
+        )}
 
         {/* Theme Toggle */}
         <button

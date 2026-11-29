@@ -113,17 +113,23 @@ def handle_chat(request: ChatRequest) -> ChatResponse:
             elif intent == "dispute_charge":
                 amt = slots.get("amount") or 0.0
                 merchant = slots.get("merchant") or "Merchant"
-                execution_result = {
-                    "status": "SUCCESS",
-                    "dispute_id": f"DSP-{account_id[-4:]}-892",
-                    "provisional_credit_applied": amt,
-                    "merchant": merchant,
-                    "ledger_note": f"Provisional credit of ${amt:,.2f} applied under statutory guardrail POL-DSP-001.",
-                }
-                response_message += (
-                    f"\n\n⚡ [MCP Execution - ACID Committed]: Provisional credit of ${amt:,.2f} issued for {merchant} "
-                    f"(Dispute Docket #{execution_result['dispute_id']})."
+                execution_result = call_mcp_tool(
+                    "dispute_charge",
+                    {
+                        "account_id": account_id,
+                        "amount": amt,
+                        "merchant": merchant,
+                        "reason": slots.get("reason") or "unauthorized_transaction",
+                    },
                 )
+                if execution_result.get("status") == "SUCCESS":
+                    disp_id = execution_result.get("dispute_id", "N/A")
+                    prov_amt = execution_result.get("provisional_credit", amt)
+                    new_bal = execution_result.get("database_state", {}).get("balance", {}).get("after", 0.0)
+                    response_message += (
+                        f"\n\n⚡ [MCP Execution - ACID Committed]: Provisional credit of ${prov_amt:,.2f} issued for {merchant} "
+                        f"(Dispute Docket #{disp_id}, New Balance: ${new_bal:,.2f})."
+                    )
 
         elif policy_res.decision == PolicyDecision.REJECTED:
             status = "policy_rejected"
@@ -138,13 +144,36 @@ def handle_chat(request: ChatRequest) -> ChatResponse:
 
         elif policy_res.decision == PolicyDecision.NEEDS_ESCALATION:
             status = "policy_escalated"
+            req_amt = slots.get("amount") or slots.get("requested_limit")
+            if req_amt is not None:
+                try:
+                    req_amt = float(req_amt)
+                except (ValueError, TypeError):
+                    req_amt = None
+
+            esc_res = call_mcp_tool(
+                "create_escalation",
+                {
+                    "account_id": account_id,
+                    "intent": intent,
+                    "rule_name": policy_res.rule_name,
+                    "reason": policy_res.reason,
+                    "requested_amount": req_amt,
+                    "slots": slots,
+                },
+            )
+            esc_id = esc_res.get("escalation_id", "ESC-PENDING") if isinstance(esc_res, dict) else "ESC-PENDING"
+
             response_message = (
-                f"⚠️ [Escalation Required - {policy_res.rule_name}]: {policy_res.reason}"
+                f"⚠️ [Escalation Required - {policy_res.rule_name}]: {policy_res.reason}\n\n"
+                f"📋 Ticket #{esc_id} submitted to supervisor escalation queue for underwriter review."
             )
             execution_result = {
                 "status": "ESCALATED_MANUAL_REVIEW",
                 "reason": policy_res.reason,
                 "tool_called": None,
+                "escalation_id": esc_id,
+                "escalation_details": esc_res,
             }
 
     return ChatResponse(

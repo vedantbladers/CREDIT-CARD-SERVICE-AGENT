@@ -29,6 +29,34 @@ CREATE TABLE IF NOT EXISTS audit_transactions (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS disputes (
+    id SERIAL PRIMARY KEY,
+    dispute_id VARCHAR(64) UNIQUE NOT NULL,
+    account_number VARCHAR(32) NOT NULL REFERENCES accounts(account_number),
+    merchant VARCHAR(100) NOT NULL,
+    amount NUMERIC(12, 2) NOT NULL,
+    reason VARCHAR(100) NOT NULL DEFAULT 'unauthorized_transaction',
+    provisional_credit NUMERIC(12, 2) DEFAULT 0.00,
+    status VARCHAR(32) NOT NULL DEFAULT 'provisional_credit_applied',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS escalations (
+    id SERIAL PRIMARY KEY,
+    escalation_id VARCHAR(64) UNIQUE NOT NULL,
+    account_number VARCHAR(32) NOT NULL REFERENCES accounts(account_number),
+    intent VARCHAR(50) NOT NULL,
+    rule_name VARCHAR(100) NOT NULL,
+    reason TEXT NOT NULL,
+    requested_amount NUMERIC(12, 2),
+    slots JSONB DEFAULT '{}'::jsonb,
+    status VARCHAR(32) NOT NULL DEFAULT 'pending',
+    reviewed_by VARCHAR(50),
+    review_notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    resolved_at TIMESTAMP WITH TIME ZONE
+);
+
 -- Seed accounts for testing
 INSERT INTO accounts (account_number, name, balance, credit_limit, fees_waived_this_quarter, tenure_months, status) VALUES
 ('ACC-1001', 'Alice Johnson', 1450.50, 10000.00, 0, 18, 'active'),

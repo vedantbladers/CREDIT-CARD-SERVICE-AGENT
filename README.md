@@ -105,9 +105,15 @@ Built with a modular microservice architecture decoupling non-deterministic LLM 
   - Standardized rule codes: `POL-FW-001` through `POL-FW-004`, `POL-CLI-001` through `POL-CLI-004`, and `POL-CR-001` through `POL-CR-003`.
   - Three-tier verdicts: `APPROVED`, `REJECTED`, or `NEEDS_ESCALATION` with auditable reasoning.
 - [x] **Phase 4 — Model Context Protocol (MCP) & ACID Transactions**
-  - Standalone MCP execution service on port `8001`.
-  - Tools: `execute_waive_fee`, `execute_adjust_credit_limit`, and `execute_replace_card`.
+  - Standalone MCP execution service on port `8001` implementing Anthropic JSON-RPC 2.0.
+  - Core tools: `waive_fee`, `adjust_credit_limit`, `replace_card`, and `get_account`.
   - Pessimistic locking, transaction rollback safety, and immediate before/after state diffing in UI.
+- [x] **Phase 4+ — Statutory Disputes & HITL Supervisory Escalations**
+  - Real MCP tool `dispute_charge` with statutory provisional credit (&le; $500 cap) and PostgreSQL `disputes` ledger.
+  - Human-in-the-Loop (HITL) Supervisory Escalation Queue with persistent dockets (`ESC-...`) in PostgreSQL.
+  - Interactive supervisor review modal with 1-click **"Approve & Execute (ACID)"** and **"Reject"** actions.
+  - Live account state hydration across Go Gateway, FastAPI orchestrator, and React UI.
+  - Comprehensive Final Year Project Dissertation blueprint documented in [`black book.md`](file:///home/vedant/WEBDEV/PERSONAL/CREDIT-CARD%20SERVICE/black%20book.md).
 - [x] **Security Hardening (SEC-01 – SEC-11 Remediation)**
   - Hardened JWT subject cross-verification preventing IDOR across cardholder accounts.
   - Secret sanitization: All API keys and model parameters strictly read from `.env`.
@@ -216,7 +222,7 @@ AGENT_SERVICE_URL=http://fastapi-agent:8000
 
 # OpenRouter AI Configuration
 OPENROUTER_API_KEY=your-openrouter-api-key-here
-OPENROUTER_MODEL=inclusionai/ling-3.0-flash-vl:free
+OPENROUTER_MODEL=openrouter/free
 OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 
 # React UI Configuration

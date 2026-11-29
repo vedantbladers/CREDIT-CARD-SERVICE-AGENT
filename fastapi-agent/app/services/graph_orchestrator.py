@@ -41,13 +41,15 @@ def classify_intent_node(state: AgentState) -> Dict[str, Any]:
                 "- fee_waiver: Requesting waiver, refund, or reversal of credit card fees.\n"
                 "- credit_limit_increase: Requesting a higher credit line or limit.\n"
                 "- card_replacement: Requesting a replacement for a lost, damaged, stolen, or expired card.\n"
-                "- unclear: Anything outside the three supported services or ambiguous.\n\n"
+                "- dispute_charge: Reporting an unauthorized, fraudulent, or unrecognized transaction charge.\n"
+                "- unclear: Anything outside the four supported services or ambiguous.\n\n"
                 "Respond ONLY with a JSON object in this exact format:\n"
-                '{"intent": "<one of the 4 above>", "confidence_score": <float between 0.0 and 1.0>}'
+                '{"intent": "<one of the 5 above>", "confidence_score": <float between 0.0 and 1.0>}'
             )
             response = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=message)])
             clean_content = response.content.strip().replace("```json", "").replace("```", "").strip()
-            parsed = json.loads(clean_content)
+            match = re.search(r"\{.*\}", clean_content, re.DOTALL)
+            parsed = json.loads(match.group(0) if match else clean_content)
             return {
                 "intent": parsed.get("intent", "unclear"),
                 "confidence_score": float(parsed.get("confidence_score", 0.5)),
@@ -78,14 +80,16 @@ def extract_slots_node(state: AgentState) -> Dict[str, Any]:
                 "'amount' (float or null), 'reason' (str or null).\n"
                 "- credit_limit_increase: extract 'requested_limit' (float or null), 'reason' (str or null).\n"
                 "- card_replacement: extract 'reason' (damaged, lost, stolen, expired, or null), "
-                "'delivery_type' (standard or expedited).\n\n"
+                "'delivery_type' (standard or expedited).\n"
+                "- dispute_charge: extract 'amount' (float or null), 'merchant' (str or null), 'reason' (str or null).\n\n"
                 "Respond ONLY with a JSON object of the extracted slots."
             )
             response = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=message)])
             clean_content = response.content.strip().replace("```json", "").replace("```", "").strip()
-            slots = json.loads(clean_content)
+            match = re.search(r"\{.*\}", clean_content, re.DOTALL)
+            slots = json.loads(match.group(0) if match else clean_content)
             # Post-process amount with regex if dollar sign appears in text
-            if "amount" in slots or intent == "fee_waiver":
+            if "amount" in slots or intent in ("fee_waiver", "dispute_charge"):
                 dollar_m = re.search(r"\$\s*([\d,]+(?:\.\d{2})?)", message)
                 if dollar_m:
                     slots["amount"] = float(dollar_m.group(1).replace(",", ""))
@@ -113,12 +117,12 @@ def route_decision_node(state: AgentState) -> Dict[str, Any]:
             "needs_clarification": True,
             "clarification_prompt": (
                 "I specialize in credit card servicing. I can help you with: "
-                "1) Fee waivers, 2) Credit limit increases, or 3) Card replacements. "
+                "1) Fee waivers, 2) Credit limit increases, 3) Card replacements, or 4) Transaction disputes. "
                 "Which of these can I assist you with today?"
             ),
             "response_message": (
                 "I could not clearly determine your credit card request. "
-                "I can assist with fee waivers, credit limit increases, or card replacements. "
+                "I can assist with fee waivers, credit limit increases, card replacements, or transaction disputes. "
                 "Could you please clarify your request?"
             ),
             "status": "needs_clarification",

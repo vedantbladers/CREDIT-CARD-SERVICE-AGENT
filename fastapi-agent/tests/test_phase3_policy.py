@@ -5,6 +5,7 @@ from app.policy.repository import reset_account_store
 from app.policy.rules import (
     evaluate_card_replacement,
     evaluate_credit_limit_increase,
+    evaluate_dispute_charge,
     evaluate_fee_waiver,
 )
 
@@ -238,6 +239,59 @@ def test_card_replacement_escalated_for_fraud_alert():
     assert result.decision == PolicyDecision.NEEDS_ESCALATION
     assert "POL-CR-002" in result.rule_name
     assert "Fraud Operations" in result.reason
+
+
+# --- Dispute Charge Policy Tests ---
+
+def test_dispute_charge_approved_under_500():
+    account = AccountProfile(
+        account_number="ACC-1001",
+        name="Alice Johnson",
+        balance=1450.50,
+        credit_limit=10000.0,
+        fees_waived_this_quarter=0,
+        tenure_months=18,
+        is_active=True,
+        status="active",
+    )
+    result = evaluate_dispute_charge(account, {"merchant": "Uber", "amount": 42.50})
+    assert result.decision == PolicyDecision.APPROVED
+    assert "POL-DSP-001" in result.rule_name
+    assert result.details["dispute_amount"] == 42.50
+
+
+def test_dispute_charge_escalated_over_500():
+    account = AccountProfile(
+        account_number="ACC-1001",
+        name="Alice Johnson",
+        balance=1450.50,
+        credit_limit=10000.0,
+        fees_waived_this_quarter=0,
+        tenure_months=18,
+        is_active=True,
+        status="active",
+    )
+    result = evaluate_dispute_charge(account, {"merchant": "Best Buy Electronics", "amount": 899.99})
+    assert result.decision == PolicyDecision.NEEDS_ESCALATION
+    assert "POL-DSP-002" in result.rule_name
+    assert "exceeds the $500.00 instant credit threshold" in result.reason
+
+
+def test_dispute_charge_rejected_for_suspended_account():
+    account = AccountProfile(
+        account_number="ACC-1003",
+        name="Charlie Brown",
+        balance=5820.75,
+        credit_limit=15000.0,
+        fees_waived_this_quarter=0,
+        tenure_months=24,
+        is_active=False,
+        status="suspended",
+    )
+    result = evaluate_dispute_charge(account, {"merchant": "Online Store", "amount": 50.0})
+    assert result.decision == PolicyDecision.REJECTED
+    assert "POL-DSP-003" in result.rule_name
+
 
 
 # --- Policy Engine Integration & Repository Tests ---

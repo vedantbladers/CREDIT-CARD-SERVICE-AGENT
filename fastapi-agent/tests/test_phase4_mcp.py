@@ -13,8 +13,13 @@ from server import app as mcp_app
 from tools import (
     TOOLS_MANIFEST,
     execute_adjust_credit_limit,
+    execute_create_escalation,
+    execute_dispute_charge,
     execute_get_account,
+    execute_list_accounts,
+    execute_list_escalations,
     execute_replace_card,
+    execute_resolve_escalation,
     execute_waive_fee,
 )
 from app.models.schemas import ChatRequest
@@ -41,7 +46,12 @@ def test_mcp_tools_manifest_structure():
     assert "adjust_credit_limit" in tool_names
     assert "replace_card" in tool_names
     assert "get_account" in tool_names
-    assert len(TOOLS_MANIFEST) == 4
+    assert "dispute_charge" in tool_names
+    assert "create_escalation" in tool_names
+    assert "list_escalations" in tool_names
+    assert "resolve_escalation" in tool_names
+    assert "list_accounts" in tool_names
+    assert len(TOOLS_MANIFEST) == 9
 
     for tool in TOOLS_MANIFEST:
         assert "name" in tool
@@ -68,7 +78,7 @@ def test_mcp_jsonrpc_tools_list():
     assert data["jsonrpc"] == "2.0"
     assert data["id"] == 42
     assert "result" in data
-    assert len(data["result"]["tools"]) == 4
+    assert len(data["result"]["tools"]) == 9
 
 
 def test_mcp_jsonrpc_unknown_method():
@@ -243,3 +253,160 @@ def test_chat_blocks_mcp_when_policy_escalated():
     assert resp.execution_result is not None
     assert resp.execution_result["status"] == "ESCALATED_MANUAL_REVIEW"
     assert resp.execution_result["tool_called"] is None
+
+
+# =====================================================================
+# 5. Dispute Charge & Provisional Credit Tests
+# =====================================================================
+
+def test_mcp_execute_dispute_charge():
+    """Verify dispute_charge applies provisional credit, updates balance, and logs audit record."""
+    acc_id = "ACC-1001"
+    before_acc = execute_get_account(acc_id)
+    init_balance = float(before_acc["balance"])
+
+    dispute_amount = 75.50
+    merchant = "Stripe Cloud Services"
+
+    res = execute_dispute_charge(
+        account_id=acc_id,
+        amount=dispute_amount,
+        merchant=merchant,
+        reason="unauthorized_transaction",
+    )
+
+    assert res["status"] == "SUCCESS"
+    assert res["tool"] == "dispute_charge"
+    assert res["acid_guarantee"] == "COMMITTED"
+    assert res["provisional_credit"] == dispute_amount
+    assert res["merchant"] == merchant
+    assert "dispute_id" in res
+    assert "transaction_id" in res
+
+    # Verify balance was decremented by provisional credit
+    after_acc = execute_get_account(acc_id)
+    assert abs(float(after_acc["balance"]) - (init_balance - dispute_amount)) < 0.01
+
+    # Verify row in disputes table
+    from db import get_db_connection
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM disputes WHERE dispute_id = %s;", (res["dispute_id"],))
+            disp_row = cur.fetchone()
+            assert disp_row is not None
+            assert disp_row["account_number"] == acc_id
+            assert float(disp_row["amount"]) == dispute_amount
+            assert disp_row["status"] == "provisional_credit_applied"
+
+
+# =====================================================================
+# 6. HITL Escalations Lifecycle & Supervisor Resolution Tests
+# =====================================================================
+
+def test_mcp_execute_escalation_lifecycle():
+    """
+    Verify complete Human-in-the-Loop lifecycle:
+    1. Create escalation ticket in PostgreSQL.
+    2. Query pending tickets via list_escalations.
+    3. Supervisor resolves ticket as APPROVED.
+    4. Underlying ACID tool (credit limit adjustment) executes automatically.
+    """
+    acc_id = "ACC-1001"
+    cur_acc = execute_get_account(acc_id)
+    old_limit = float(cur_acc["credit_limit"])
+    requested_limit = 13500.0  # 35% increase (requires escalation)
+
+    # 1. Create escalation
+    esc = execute_create_escalation(
+        account_id=acc_id,
+        intent="credit_limit_increase",
+        rule_name="POL-CLI-003:ManualUnderwritingEscalation",
+        reason="Requested 35% increase requires manual underwriting review.",
+        requested_amount=requested_limit,
+        slots={"requested_limit": requested_limit},
+    )
+    assert esc["status"] == "SUCCESS"
+    esc_id = esc["escalation_id"]
+    assert esc["ticket_status"] == "pending"
+
+    # 2. List escalations and verify presence
+    queue = execute_list_escalations(status="pending")
+    matching = [item for item in queue if item["escalation_id"] == esc_id]
+    assert len(matching) == 1
+    assert matching[0]["account_number"] == acc_id
+    assert matching[0]["status"] == "pending"
+
+    # 3. Resolve escalation as APPROVED
+    resolve_res = execute_resolve_escalation(
+        escalation_id=esc_id,
+        action="APPROVED",
+        reviewed_by="Chief Risk Officer",
+        notes="Customer has pristine payment history; approved.",
+    )
+    assert resolve_res["status"] == "SUCCESS"
+    assert resolve_res["action"] == "APPROVED"
+    assert resolve_res["underlying_execution"] is not None
+    assert resolve_res["underlying_execution"]["status"] == "SUCCESS"
+
+    # 4. Verify credit limit was updated in database
+    after_acc = execute_get_account(acc_id)
+    assert float(after_acc["credit_limit"]) == requested_limit
+
+
+def test_mcp_execute_escalation_rejection():
+    """Verify supervisor rejection marks ticket rejected and does NOT execute underlying tool."""
+    acc_id = "ACC-1002"
+    cur_acc = execute_get_account(acc_id)
+    old_waivers = int(cur_acc["fees_waived_this_quarter"])
+
+    esc = execute_create_escalation(
+        account_id=acc_id,
+        intent="fee_waiver",
+        rule_name="POL-FW-002:HighValueFeeEscalation",
+        reason="Fee waiver of $250 exceeds automatic threshold.",
+        requested_amount=250.0,
+        slots={"amount": 250.0},
+    )
+    esc_id = esc["escalation_id"]
+
+    resolve_res = execute_resolve_escalation(
+        escalation_id=esc_id,
+        action="REJECTED",
+        reviewed_by="Supervisor Jane",
+        notes="Customer account is under 6 months old; waiver rejected.",
+    )
+    assert resolve_res["status"] == "SUCCESS"
+    assert resolve_res["action"] == "REJECTED"
+    assert resolve_res["underlying_execution"] is None
+
+    # Verify waiver count was NOT incremented
+    after_acc = execute_get_account(acc_id)
+    assert int(after_acc["fees_waived_this_quarter"]) == old_waivers
+
+
+def test_mcp_execute_list_accounts():
+    """Verify execute_list_accounts retrieves all seeded accounts from PostgreSQL."""
+    accounts = execute_list_accounts()
+    assert len(accounts) >= 4
+    acc_numbers = [a["account_number"] for a in accounts]
+    assert "ACC-1001" in acc_numbers
+    assert "ACC-1002" in acc_numbers
+    assert "ACC-1003" in acc_numbers
+    assert "ACC-1004" in acc_numbers
+
+
+def test_chat_orchestration_escalation_creates_ticket():
+    """Verify that when policy engine escalates, an escalation ticket is generated."""
+    req = ChatRequest(
+        message="Please waive my membership fee of $300",
+        account_id="ACC-1001",
+    )
+    resp = handle_chat(req)
+
+    assert resp.policy_decision == "NEEDS_ESCALATION"
+    assert resp.status == "policy_escalated"
+    assert "Ticket #" in resp.message
+    assert "ESC-" in resp.message
+    assert resp.execution_result["tool_called"] is None
+    assert "escalation_id" in resp.execution_result
+

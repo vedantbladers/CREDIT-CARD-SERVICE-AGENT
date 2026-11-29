@@ -20,6 +20,7 @@ import {
   FileText,
   Smartphone,
   Repeat,
+  ShieldAlert,
   ShieldCheck,
   Plane,
   Laptop,
@@ -33,6 +34,8 @@ export default function HdfcNetBanking({
   accounts,
   onSelectAccount,
   onOpenAgent,
+  onOpenSupervisor,
+  pendingEscalationsCount = 0,
 }) {
   const [showSavingsNumber, setShowSavingsNumber] = useState(false);
   const [activeTab, setActiveTab] = useState('accounts');
@@ -107,6 +110,45 @@ export default function HdfcNetBanking({
             <span className="hdfc-customer-name">Welcome, {customerName}</span>
             <span className="hdfc-customer-id">Customer ID: {customerId} • KYC Level 3</span>
           </div>
+
+          {/* Supervisor Escalations Button */}
+          {onOpenSupervisor && (
+            <button
+              className="btn-open-supervisor-header"
+              onClick={onOpenSupervisor}
+              title="Open Underwriting / Fraud Desk Supervisor Queue"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 12px',
+                borderRadius: '6px',
+                background: '#fffbeb',
+                border: '1px solid #fcd34d',
+                color: '#b45309',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              <ShieldAlert size={14} />
+              <span>Supervisor Queue</span>
+              {pendingEscalationsCount > 0 && (
+                <span
+                  style={{
+                    background: '#f59e0b',
+                    color: '#fff',
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    borderRadius: '9999px',
+                    padding: '1px 6px',
+                  }}
+                >
+                  {pendingEscalationsCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* Quick Header CTA to open Copilot */}
           <button

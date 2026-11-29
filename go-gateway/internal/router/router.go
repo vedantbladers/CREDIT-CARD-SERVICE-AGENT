@@ -37,12 +37,15 @@ func NewRouter(cfg *config.Config) *chi.Mux {
 	tokenHandler := handler.NewTokenHandler(cfg)
 	chatHandler := handler.NewChatHandler(cfg)
 	accountsHandler := handler.NewAccountsHandler(cfg)
+	escalationsHandler := handler.NewEscalationsHandler(cfg)
 
 	// Public Routes
 	r.Get("/health", healthHandler.HealthCheck)
 	r.Get("/api/token/test", tokenHandler.IssueTestToken)
 	r.Post("/api/token/test", tokenHandler.IssueTestToken)
 	r.Get("/api/accounts", accountsHandler.ForwardAccounts)
+	r.Get("/api/escalations", escalationsHandler.ListEscalations)
+	r.Post("/api/escalations/{id}/resolve", escalationsHandler.ResolveEscalation)
 
 	// Protected Routes (Protected by JWT)
 	r.Group(func(protected chi.Router) {

@@ -80,7 +80,35 @@ def save_account_profile(profile: AccountProfile) -> None:
 
 
 def list_all_accounts() -> List[AccountProfile]:
-    """List all configured account profiles."""
+    """
+    List all configured account profiles.
+    Queries the live core banking state via MCP list_accounts tool
+    so cardholder profile views reflect real-time database balances and state.
+    Falls back to in-memory store if MCP is unavailable.
+    """
+    try:
+        from app.services.mcp_client import call_mcp_tool
+        data = call_mcp_tool("list_accounts", {})
+        if data and isinstance(data, list):
+            profiles = []
+            for item in data:
+                profiles.append(
+                    AccountProfile(
+                        account_number=item["account_number"],
+                        name=item.get("name", "Cardholder"),
+                        balance=float(item.get("balance", 0.0)),
+                        credit_limit=float(item.get("credit_limit", 5000.0)),
+                        fees_waived_this_quarter=int(item.get("fees_waived_this_quarter", 0)),
+                        tenure_months=int(item.get("tenure_months", 12)),
+                        is_active=(item.get("status") == "active"),
+                        status=item.get("status", "active"),
+                    )
+                )
+            if profiles:
+                return profiles
+    except Exception:
+        pass
+
     return list(_ACCOUNT_STORE.values())
 
 

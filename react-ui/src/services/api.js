@@ -16,6 +16,33 @@ export async function getAccounts() {
   return res.json();
 }
 
+export async function getEscalations(status = 'all') {
+  const res = await fetch(`${GATEWAY_URL}/api/escalations?status=${encodeURIComponent(status)}`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch escalations: HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function resolveEscalation(escalationId, action, reviewedBy = 'Supervisor', notes = '') {
+  const res = await fetch(`${GATEWAY_URL}/api/escalations/${encodeURIComponent(escalationId)}/resolve`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      action,
+      reviewed_by: reviewedBy,
+      notes,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
 
 export async function sendChatMessage(message, token, accountId = 'ACC-1001') {
   const headers = {

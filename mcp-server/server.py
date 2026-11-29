@@ -7,8 +7,13 @@ from config import settings
 from tools import (
     TOOLS_MANIFEST,
     execute_adjust_credit_limit,
+    execute_create_escalation,
+    execute_dispute_charge,
     execute_get_account,
+    execute_list_accounts,
+    execute_list_escalations,
     execute_replace_card,
+    execute_resolve_escalation,
     execute_waive_fee,
 )
 
@@ -154,6 +159,33 @@ def dispatch_tool(tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         )
     elif tool_name == "get_account":
         return execute_get_account(account_id=arguments["account_id"])
+    elif tool_name == "list_accounts":
+        return execute_list_accounts()
+    elif tool_name == "dispute_charge":
+        return execute_dispute_charge(
+            account_id=arguments["account_id"],
+            amount=arguments["amount"],
+            merchant=arguments.get("merchant", "Unknown Merchant"),
+            reason=arguments.get("reason", "unauthorized_transaction"),
+        )
+    elif tool_name == "create_escalation":
+        return execute_create_escalation(
+            account_id=arguments["account_id"],
+            intent=arguments["intent"],
+            rule_name=arguments["rule_name"],
+            reason=arguments["reason"],
+            requested_amount=arguments.get("requested_amount"),
+            slots=arguments.get("slots"),
+        )
+    elif tool_name == "list_escalations":
+        return execute_list_escalations(status=arguments.get("status", "all"))
+    elif tool_name == "resolve_escalation":
+        return execute_resolve_escalation(
+            escalation_id=arguments["escalation_id"],
+            action=arguments["action"],
+            reviewed_by=arguments.get("reviewed_by", "Supervisor"),
+            notes=arguments.get("notes", ""),
+        )
     else:
         raise ValueError(f"Unknown or unauthorized MCP tool: '{tool_name}'")
 

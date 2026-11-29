@@ -69,3 +69,41 @@ class AccountListResponse(BaseModel):
     accounts: list[AccountInfo]
     count: int
 
+
+class EscalationItem(BaseModel):
+    id: Optional[int] = None
+    escalation_id: str
+    account_number: str
+    intent: str
+    rule_name: str
+    reason: str
+    requested_amount: Optional[float] = None
+    slots: Optional[Dict[str, Any]] = None
+    status: str
+    reviewed_by: Optional[str] = None
+    review_notes: Optional[str] = None
+    created_at: Optional[str] = None
+    resolved_at: Optional[str] = None
+
+
+class EscalationListResponse(BaseModel):
+    escalations: list[EscalationItem]
+    count: int
+
+
+class ResolveEscalationRequest(BaseModel):
+    action: str = Field(..., description="Decision: APPROVED or REJECTED")
+    reviewed_by: Optional[str] = Field(default="Supervisor", description="Reviewer name or identifier")
+    notes: Optional[str] = Field(default="", description="Supervisory review reasoning")
+
+
+class ResolveEscalationResponse(BaseModel):
+    status: str
+    escalation_id: str
+    action: str
+    reviewed_by: str
+    notes: Optional[str] = None
+    resolved_at: str
+    underlying_execution: Optional[Dict[str, Any]] = None
+
+

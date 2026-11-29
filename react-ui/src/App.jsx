@@ -7,8 +7,9 @@ import SystemTelemetry from './components/SystemTelemetry';
 import ChatMessages from './components/ChatMessages';
 import Suggestions from './components/Suggestions';
 import ChatInput from './components/ChatInput';
-import { getTestToken, sendChatMessage, getAccounts } from './services/api';
+import { getTestToken, sendChatMessage, getAccounts, getEscalations } from './services/api';
 import HdfcNetBanking from './components/HdfcNetBanking';
+import SupervisorModal from './components/SupervisorModal';
 import { Bot, Sparkles, Terminal } from 'lucide-react';
 import './App.css';
 
@@ -17,7 +18,7 @@ const DEFAULT_ACCOUNTS = [
     id: 'ACC-1001',
     name: 'Alice Johnson',
     tier: 'Tier 1 Prime',
-    balance: 3450.20,
+    balance: 1450.50,
     credit_limit: 10000.00,
     is_frozen: false,
     card_last4: '4289',
@@ -30,7 +31,7 @@ const DEFAULT_ACCOUNTS = [
     id: 'ACC-1002',
     name: 'Bob Smith',
     tier: 'Standard Active',
-    balance: 1840.50,
+    balance: 320.00,
     credit_limit: 5000.00,
     is_frozen: false,
     card_last4: '5612',
@@ -43,7 +44,7 @@ const DEFAULT_ACCOUNTS = [
     id: 'ACC-1003',
     name: 'Charlie Brown',
     tier: 'Suspended Facility',
-    balance: 14200.00,
+    balance: 5820.75,
     credit_limit: 15000.00,
     is_frozen: true,
     card_last4: '8831',
@@ -56,7 +57,7 @@ const DEFAULT_ACCOUNTS = [
     id: 'ACC-1004',
     name: 'Dana Scully',
     tier: 'Security Review',
-    balance: 420.00,
+    balance: 890.00,
     credit_limit: 7500.00,
     is_frozen: false,
     card_last4: '9012',
@@ -76,6 +77,8 @@ export default function App() {
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorBanner, setErrorBanner] = useState('');
+  const [isSupervisorModalOpen, setIsSupervisorModalOpen] = useState(false);
+  const [pendingEscalationCount, setPendingEscalationCount] = useState(0);
   const messagesEndRef = useRef(null);
 
   const [messages, setMessages] = useState([
@@ -100,6 +103,40 @@ export default function App() {
 
   const currentAccount = accounts.find((a) => a.id === accountId) || accounts[0];
 
+  // Sync live account records and pending escalations from gateway
+  const syncAccounts = async () => {
+    try {
+      const [accData, escData] = await Promise.allSettled([
+        getAccounts(),
+        getEscalations('pending'),
+      ]);
+
+      if (accData.status === 'fulfilled' && accData.value?.accounts) {
+        setAccounts((prev) =>
+          prev.map((acc) => {
+            const match = accData.value.accounts.find((a) => a.account_number === acc.id);
+            if (match) {
+              return {
+                ...acc,
+                balance: match.balance,
+                credit_limit: match.credit_limit,
+                is_frozen: match.status === 'suspended',
+                status: `${match.fees_waived_this_quarter} waivers • ${match.tenure_months}mo • ${match.status}`,
+              };
+            }
+            return acc;
+          })
+        );
+      }
+
+      if (escData.status === 'fulfilled' && escData.value?.escalations) {
+        setPendingEscalationCount(escData.value.escalations.length);
+      }
+    } catch (err) {
+      console.warn('Could not sync live state:', err);
+    }
+  };
+
   // Fetch token on account selection
   const fetchToken = async (targetAccountId = accountId) => {
     try {
@@ -118,10 +155,29 @@ export default function App() {
   const handleAccountChange = async (newAccountId) => {
     setAccountId(newAccountId);
     await fetchToken(newAccountId);
+    await syncAccounts();
+  };
+
+  const handleEscalationResolved = async (result) => {
+    await syncAccounts();
+    if (result) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          sender: 'agent',
+          text: `🛡️ [Supervisor Action Executed]: Docket #${result.escalation_id} was ${result.action} by ${result.reviewed_by || 'Supervisor'}. Core banking ledger updated.`,
+          intent: 'escalation_resolved',
+          status: 'success',
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+    }
   };
 
   useEffect(() => {
     fetchToken('ACC-1001');
+    syncAccounts();
   }, []);
 
   useEffect(() => {
@@ -246,6 +302,7 @@ export default function App() {
       ]);
     } finally {
       setLoading(false);
+      syncAccounts();
     }
   };
 
@@ -261,12 +318,21 @@ export default function App() {
   // 1. If currently in NetBanking portal view, render authentic HDFC customer dashboard
   if (currentView === 'netbanking') {
     return (
-      <HdfcNetBanking
-        account={currentAccount}
-        accounts={accounts}
-        onSelectAccount={handleAccountChange}
-        onOpenAgent={handleOpenAgent}
-      />
+      <>
+        <HdfcNetBanking
+          account={currentAccount}
+          accounts={accounts}
+          onSelectAccount={handleAccountChange}
+          onOpenAgent={handleOpenAgent}
+          onOpenSupervisor={() => setIsSupervisorModalOpen(true)}
+          pendingEscalationsCount={pendingEscalationCount}
+        />
+        <SupervisorModal
+          isOpen={isSupervisorModalOpen}
+          onClose={() => setIsSupervisorModalOpen(false)}
+          onEscalationResolved={handleEscalationResolved}
+        />
+      </>
     );
   }
 
@@ -284,6 +350,14 @@ export default function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
         onBackToPortal={() => setCurrentView('netbanking')}
+        onOpenSupervisor={() => setIsSupervisorModalOpen(true)}
+        pendingEscalationsCount={pendingEscalationCount}
+      />
+
+      <SupervisorModal
+        isOpen={isSupervisorModalOpen}
+        onClose={() => setIsSupervisorModalOpen(false)}
+        onEscalationResolved={handleEscalationResolved}
       />
 
       {errorBanner && (
